@@ -1914,6 +1914,38 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
 .ns-item:hover,.ns-item.on{background:#eaf4fb;color:var(--primary)}
 .ns-item small{font-size:10.5px;color:var(--text-muted);background:#f1f5f9;border-radius:20px;padding:1px 8px}
 </style>
+
+<style id="gg-mobile">
+/* ===== تحسينات الجوال: الجداول تتحول لبطاقات ===== */
+@media screen and (max-width:700px){
+  html{-webkit-text-size-adjust:100%}
+  .content-area{padding:12px!important;overflow-x:hidden}
+  .content-card,.card{padding:14px!important;border-radius:14px;margin-bottom:14px}
+  .page-header{margin-bottom:14px}
+  .page-header h1,.page-header h2{font-size:20px;line-height:1.4}
+  .card-header-flex{flex-wrap:wrap;gap:10px}
+  .filter-bar{padding:12px;gap:10px}
+  .filter-bar>*,.filter-bar select,.filter-bar input{width:100%;min-width:0}
+  .metrics-grid{grid-template-columns:1fr 1fr!important;gap:10px}
+  .fs-tab-nav{overflow-x:auto;white-space:nowrap;-webkit-overflow-scrolling:touch}
+  .modal-container{width:96vw!important;max-width:96vw!important;max-height:92vh;max-height:92dvh;overflow-y:auto}
+  .modal-body{padding:14px}
+  input,select,textarea{font-size:16px}
+
+  .table-responsive:has(.gg-cards){overflow:visible}
+  table.gg-cards,.gg-cards tbody{display:block;width:100%}
+  .gg-cards thead{display:none}
+  .gg-cards tr{display:block;background:#fff;border:1px solid var(--border-color);border-radius:14px;padding:4px 14px;margin-bottom:12px;box-shadow:var(--shadow-sm)}
+  .gg-cards td{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:9px 0!important;border-bottom:1px dashed var(--border-color)!important;text-align:left;font-size:13px;word-break:break-word}
+  .gg-cards td:last-child{border-bottom:0!important}
+  .gg-cards td::before{content:attr(data-label);flex:0 0 auto;max-width:42%;font-size:11px;font-weight:700;color:var(--text-muted);text-align:right}
+  .gg-cards td:first-child{font-weight:800;color:var(--primary)}
+  .gg-cards td[colspan]{display:block;text-align:center}
+  .gg-cards td[colspan]::before,.gg-cards td[data-label=""]::before{display:none}
+  .gg-cards td.gg-act{flex-wrap:wrap;justify-content:center;gap:8px;padding-top:12px!important}
+  .gg-cards td.gg-act button,.gg-cards td.gg-act .btn{min-height:38px}
+}
+</style>
 </head>
 <body>
     <div id="gg-splash" aria-label="جاري التحميل"><img id="gg-splash-logo" class="sp-logo" alt="بوابة الخليج للسفر والسياحة" style="visibility:hidden"><div class="sp-dots"><i></i><i></i><i></i></div></div>
@@ -8391,6 +8423,36 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
   }
   window.addEventListener('beforeprint',before);
   // عمدًا: مفيش afterprint — النسخة بتفضل ثابتة عشان أي إعادة توليد للمعاينة تلاقيها، وبتتمسح/تتجدد عند beforeprint التالي
+})();
+</script>
+
+<script>
+/* تحويل الجداول لبطاقات على الجوال: يضيف اسم العمود لكل خلية تلقائياً */
+(function(){
+  var ACT=['خيارات','إجراءات','إجراء','Actions'];
+  function fix(tbl){
+    var ths=tbl.querySelectorAll('thead th');
+    if(ths.length<4)return;
+    var labels=[].map.call(ths,function(th){return th.textContent.trim()});
+    tbl.classList.add('gg-cards');
+    [].forEach.call(tbl.querySelectorAll('tbody tr'),function(tr){
+      var i=0;
+      [].forEach.call(tr.children,function(td){
+        var span=parseInt(td.getAttribute('colspan')||'1',10)||1;
+        if(!td.hasAttribute('data-label')){
+          var lb=span>1?'':(labels[i]||'');
+          if(ACT.indexOf(lb)>-1){td.classList.add('gg-act');lb=''}
+          td.setAttribute('data-label',lb);
+        }
+        i+=span;
+      });
+    });
+  }
+  var raf=0;
+  function run(){[].forEach.call(document.querySelectorAll('table.custom-table:not(.invoice-items-table)'),fix)}
+  function schedule(){cancelAnimationFrame(raf);raf=requestAnimationFrame(run)}
+  new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true});
+  run();
 })();
 </script>
 </body>
