@@ -1340,6 +1340,11 @@ body.ur-on #r-filter,body.ur-on #r-banner{display:none!important}
 .ur-dates{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}
 .ur-dates>div{min-width:170px}
 .ur-hint{margin-top:12px;font-size:11.5px;color:var(--text-muted)}
+.ur-flt{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end}
+.ur-flt .form-group{margin:0}
+.ur-fl{font-size:10.5px;color:#475569;background:#f1f5f9;border-radius:8px;padding:6px 10px;margin:0 0 10px;line-height:1.8}
+.ur-fltb{display:flex;flex-wrap:wrap;gap:6px;margin-inline-start:auto}
+.ur-fltb span{font-size:11px;font-weight:700;background:#e0f2fe;color:#075985;border-radius:999px;padding:3px 10px}
 .ur-empty{text-align:center;padding:50px 20px;color:var(--text-muted);font-weight:700}
 .ur-empty i{display:block;font-size:42px;color:#bcd7e8;margin-bottom:12px;animation:agBob 2.4s ease-in-out infinite}
 .ur-ban{background:#fff;border:2px solid var(--primary);border-radius:14px;padding:14px 18px;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:8px 26px;align-items:center;animation:agDrop .55s var(--ag-spring,ease) backwards}
@@ -3088,7 +3093,9 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
 <div class="ur-dates"><div><label class="form-label">من تاريخ</label><input type="date" id="ur-from" class="form-control"></div>
 <div><label class="form-label">إلى تاريخ</label><input type="date" id="ur-to" class="form-control"></div>
 <button class="btn btn-secondary" id="ur-clr" type="button"><i class="fa-solid fa-rotate-left"></i><span>كل الفترات</span></button></div>
-<p class="ur-hint">سيب التواريخ فاضية عشان تظهر كل الفترات. الإيراد بيتحسب على تاريخ الدخول (Check-in) زي باقي البرنامج.</p></div>
+<div class="ur-lbl" style="margin-top:20px"><i class="fa-solid fa-filter"></i> فلاتر الحجوزات والمصروفات</div>
+<div class="ur-flt" id="ur-flt"></div>
+<p class="ur-hint">سيب التواريخ فاضية عشان تظهر كل الفترات. الإيراد بيتحسب على تاريخ الدخول (Check-in) زي باقي البرنامج، ولو عايز تغيّر ده اختار «الفترة حسب» من الفلاتر. كل الفلاتر بتأثر على المعاينة وعلى ملف الـ PDF.</p></div>
 <div id="ur-preview"></div>
 </div>
 <div id="view-accounts" class="view-panel">
@@ -6974,18 +6981,42 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
    ===================================================================== */
 (function(){
   'use strict';
-  var S={uid:'',from:'',to:'',sig:''};
+  var S={uid:'',from:'',to:'',sig:'',q:'',src:'',st:'',pay:'',settle:'',basis:'checkIn',cat:'',xpay:''};
   var $=function(id){return document.getElementById(id)};
   var fm=function(n){return (+n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})};
   var units=function(){return (typeof db!=='undefined'&&db.units)||[]};
+  var srcOf=function(b){return b.src||'غير محدد'};
+  var stOf=function(b){var t=todayStr();return t<b.checkIn?'قادم':t<b.checkOut?'مقيم حالياً':'منتهي'};
+  var BASIS={checkIn:'تاريخ الدخول',bookDate:'تاريخ الحجز',checkOut:'تاريخ الخروج'};
   var period=function(){return (S.from||S.to)?('من '+(S.from||'البداية')+' إلى '+(S.to||'اليوم')):'كل الفترات'};
 
   /* ---------- البيانات ---------- */
   function data(){
     var u=units().find(function(x){return x.id===S.uid}); if(!u) return null;
     var inR=function(d){d=d||'';return (!S.from||d>=S.from)&&(!S.to||d<=S.to)};
-    var bk=(db.bookings||[]).filter(function(b){return b.unitId===u.id&&inR(b.checkIn)}).sort(function(a,b){return (a.checkIn||'').localeCompare(b.checkIn||'')});
-    var ex=(db.expenses||[]).filter(function(e){return e.unitId===u.id&&inR(e.date)}).sort(function(a,b){return (a.date||'').localeCompare(b.date||'')});
+    var bf=S.basis||'checkIn', q=(S.q||'').trim().toLowerCase();
+    var inRange=(db.bookings||[]).filter(function(b){return b.unitId===u.id&&inR(b[bf])});
+    var nAll=inRange.length;
+    var bk=inRange.filter(function(b){
+      var due=(+b.total||0)-(+b.paid||0);
+      if(q&&[b.guest,b.id,b.phone,b.idNo,b.notes].join(' ').toLowerCase().indexOf(q)<0) return false;
+      if(S.src&&srcOf(b)!==S.src) return false;
+      if(S.st&&stOf(b)!==S.st) return false;
+      if(S.pay&&b.pay!==S.pay) return false;
+      if(S.settle==='paid'&&due>0.005) return false;
+      if(S.settle==='due'&&due<=0.005) return false;
+      return true;
+    }).sort(function(a,b){return (a.checkIn||'').localeCompare(b.checkIn||'')});
+    var ex=(db.expenses||[]).filter(function(e){return e.unitId===u.id&&inR(e.date)&&(!S.cat||e.cat===S.cat)&&(!S.xpay||e.pay===S.xpay)}).sort(function(a,b){return (a.date||'').localeCompare(b.date||'')});
+    var fl=[];
+    if(q) fl.push('بحث: «'+(S.q||'').trim()+'»');
+    if(S.src) fl.push('المصدر: '+S.src);
+    if(S.st) fl.push('الحالة: '+S.st);
+    if(S.pay) fl.push('طريقة الدفع: '+S.pay);
+    if(S.settle) fl.push(S.settle==='paid'?'مسدد بالكامل':'عليه متبقي');
+    if((S.from||S.to)&&bf!=='checkIn') fl.push('الفترة حسب '+BASIS[bf]);
+    if(S.cat) fl.push('تصنيف المصروف: '+S.cat);
+    if(S.xpay) fl.push('دفع المصروف: '+S.xpay);
     var rev=sumNet(bk), exp=exNet(ex);
     /* قيود التسوية اليدوية الخاصة بالشقة (نفس طريقة حساب قائمة الدخل: مصروف/إيراد فقط) */
     var A=window.__rAcc||{}, TY=A.TYPE||{}, NM=A.NAME||{}, sj=[], sp=0;
@@ -6998,15 +7029,15 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
     });
     sj.sort(function(a,b){return (a.date||'').localeCompare(b.date||'')});
     sp=Math.round(sp*100)/100;
-    return {u:u,bk:bk,ex:ex,sj:sj,sp:sp,rev:rev,exp:exp,net:rev-exp+sp,nights:sumBy(bk,'nights'),vatOut:sumBy(bk,'vat'),vatIn:sumBy(ex,'vat'),
+    return {u:u,nAll:nAll,fl:fl,bk:bk,ex:ex,sj:sj,sp:sp,rev:rev,exp:exp,net:rev-exp+sp,nights:sumBy(bk,'nights'),vatOut:sumBy(bk,'vat'),vatIn:sumBy(ex,'vat'),
             gross:sumBy(bk,'total'),paid:sumBy(bk,'paid'),exGross:sumBy(ex,'amount')};
   }
   function tables(d){
     var tBk={title:'الإيرادات — الحجوزات',icon:'arrow-trend-up',
-      cols:['الكود','النزيل','الدخول','الخروج','الليالي','الصافي','الإجمالي','المحصّل','المتبقي'],
+      cols:['الكود','النزيل','المصدر','الدخول','الخروج','الليالي','الصافي','الإجمالي','المحصّل','المتبقي'],
       rows:d.bk.map(function(b){var due=(b.total||0)-(b.paid||0),n=b.nights||nightsOf(b.checkIn,b.checkOut);
-        return [esc(b.id),esc(b.guest),esc(b.checkIn),esc(b.checkOut),n,fm(b.net!=null?b.net:b.total),fm(b.total),fm(b.paid),'<span class="'+(due>0?'ur-neg':'ur-pos')+'">'+fm(due)+'</span>']}),
-      total:['الإجمالي','','','',d.nights,fm(d.rev),fm(d.gross),fm(d.paid),fm(d.gross-d.paid)],empty:'لا توجد حجوزات في هذه الفترة'};
+        return [esc(b.id),esc(b.guest),esc(srcOf(b)),esc(b.checkIn),esc(b.checkOut),n,fm(b.net!=null?b.net:b.total),fm(b.total),fm(b.paid),'<span class="'+(due>0?'ur-neg':'ur-pos')+'">'+fm(due)+'</span>']}),
+      total:['الإجمالي','','','','',d.nights,fm(d.rev),fm(d.gross),fm(d.paid),fm(d.gross-d.paid)],empty:d.fl.length?'لا توجد حجوزات مطابقة للفلاتر':'لا توجد حجوزات في هذه الفترة'};
     var tEx={title:'المصروفات',icon:'receipt',
       cols:['الكود','التاريخ','التصنيف','البيان','الدفع','الصافي','الضريبة','الإجمالي'],
       rows:d.ex.map(function(e){var v=+e.vat||0,a=+e.amount||0;return [esc(e.id),esc(e.date),esc(e.cat),esc(e.title),esc(e.pay),fm(a-v),fm(v),fm(a)]}),
@@ -7019,7 +7050,12 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
     var tSet={title:'قيود التسوية (أثرها على الربح)',icon:'scale-balanced',cols:['الكود','التاريخ','البيان','الحساب','الأثر على الربح'],
       rows:d.sj.map(function(j){return [esc(j.id),esc(j.date),esc(j.desc||''),esc(j.accs.join('، ')),'<span class="'+(j.eff<0?'ur-neg':'ur-pos')+'">'+fm(j.eff)+'</span>']}),
       total:['الإجمالي','','','',fm(d.sp)],empty:'لا توجد قيود تسوية'};
-    return {bk:tBk,ex:tEx,cat:tCat,set:tSet};
+    var sm={};d.bk.forEach(function(b){var k=srcOf(b),o=sm[k]||(sm[k]={n:0,nt:0,net:0,tot:0,paid:0});o.n++;o.nt+=(b.nights||nightsOf(b.checkIn,b.checkOut));o.net+=(b.net!=null?+b.net:(+b.total||0));o.tot+=(+b.total||0);o.paid+=(+b.paid||0)});
+    var sk=Object.keys(sm).sort(function(a,b){return sm[b].net-sm[a].net});
+    var tSrc={title:'الحجوزات حسب مصدر الحجز',icon:'globe',cols:['المصدر','عدد الحجوزات','الليالي','الصافي','الإجمالي','المحصّل','المتبقي','النسبة'],
+      rows:sk.map(function(k){var o=sm[k];return [esc(k),o.n,o.nt,fm(o.net),fm(o.tot),fm(o.paid),fm(o.tot-o.paid),(d.rev?Math.round(o.net/d.rev*100):0)+'%']}),
+      total:['الإجمالي',d.bk.length,d.nights,fm(d.rev),fm(d.gross),fm(d.paid),fm(d.gross-d.paid),d.rev?'100%':'—'],empty:'لا توجد حجوزات'};
+    return {bk:tBk,src:tSrc,ex:tEx,cat:tCat,set:tSet};
   }
   function tr(cells,cls){return '<tr'+(cls?' class="'+cls+'"':'')+'>'+cells.map(function(c){return '<td>'+c+'</td>'}).join('')+'</tr>'}
   function rowsOf(t){
@@ -7045,9 +7081,9 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
     var d=data(); if(!d){return}
     var T=tables(d);
     box.innerHTML=
-      '<div class="ur-ban"><strong><i class="fa-solid fa-building" style="color:var(--primary)"></i> '+esc(d.u.name)+'</strong><span>'+esc(d.u.addr||'')+'</span><span>سعر الليلة: '+fm(d.u.rate)+' ر.س</span><span><i class="fa-regular fa-calendar"></i> '+period()+'</span></div>'+
-      '<div class="metrics-grid">'+kp('الإيرادات','arrow-trend-up','blue',fm(d.rev)+' ر.س','قبل الضريبة')+kp('المصروفات','receipt','red',fm(d.exp)+' ر.س','قبل الضريبة')+kp('صافي الربح','sack-dollar','green',fm(d.net)+' ر.س',d.sp?'الإيرادات - المصروفات ± قيود التسوية':'الإيرادات - المصروفات')+kp('عدد الحجوزات','calendar-check','purple',String(d.bk.length),'في الفترة المختارة')+kp('عدد الليالي','moon','orange',String(d.nights),'إجمالي الليالي المحجوزة')+'</div>'+
-      '<div class="content-card"><div class="table-responsive">'+fullTable(T.bk,'custom-table')+'</div></div>'+
+      '<div class="ur-ban"><strong><i class="fa-solid fa-building" style="color:var(--primary)"></i> '+esc(d.u.name)+'</strong><span>'+esc(d.u.addr||'')+'</span><span>سعر الليلة: '+fm(d.u.rate)+' ر.س</span><span><i class="fa-regular fa-calendar"></i> '+period()+'</span>'+(d.fl.length?'<div class="ur-fltb">'+d.fl.map(function(x){return '<span>'+esc(x)+'</span>'}).join('')+'</div>':'')+'</div>'+
+      '<div class="metrics-grid">'+kp('الإيرادات','arrow-trend-up','blue',fm(d.rev)+' ر.س','قبل الضريبة')+kp('المصروفات','receipt','red',fm(d.exp)+' ر.س','قبل الضريبة')+kp('صافي الربح','sack-dollar','green',fm(d.net)+' ر.س',d.sp?'الإيرادات - المصروفات ± قيود التسوية':'الإيرادات - المصروفات')+kp('عدد الحجوزات','calendar-check','purple',String(d.bk.length),d.fl.length?'بعد الفلاتر (من '+d.nAll+' في الفترة)':'في الفترة المختارة')+kp('عدد الليالي','moon','orange',String(d.nights),'إجمالي الليالي المحجوزة')+'</div>'+
+      '<div class="content-card"><div class="table-responsive">'+fullTable(T.bk,'custom-table')+'</div></div>'+(d.bk.length?'<div class="content-card"><div class="table-responsive">'+fullTable(T.src,'custom-table')+'</div></div>':'')+
       '<div class="content-card"><div class="table-responsive">'+fullTable(T.ex,'custom-table')+'</div></div>'+(d.sj.length?'<div class="content-card"><div class="table-responsive">'+fullTable(T.set,'custom-table')+'</div></div>':'')+
       '<div class="content-card"><div class="table-responsive">'+fullTable(T.cat,'custom-table')+'</div></div>'+finalBox(d);
     $$tot(box);
@@ -7060,7 +7096,32 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
     S.sig=sig;
     $('ur-chips').innerHTML=us.map(function(u){return '<button type="button" class="ur-chip'+(u.id===S.uid?' active':'')+'" data-u="'+esc(u.id)+'"><i class="fa-solid fa-building"></i>'+esc(u.name)+'</button>'}).join('')||'<span class="ur-hint">لا توجد شقق</span>';
   }
-  function refresh(){chips();render()}
+  function uniq(a){var s={},o=[];a.forEach(function(x){if(x&&!s[x]){s[x]=1;o.push(x)}});return o}
+  function fOpt(arr,cur,all){return '<option value="">'+all+'</option>'+arr.map(function(x){return '<option value="'+esc(x)+'"'+(x===cur?' selected':'')+'>'+esc(x)+'</option>'}).join('')}
+  function fGp(l,c){return '<div class="form-group"><label class="form-label">'+l+'</label>'+c+'</div>'}
+  function fltUI(){
+    var box=$('ur-flt'); if(!box) return;
+    var ae=document.activeElement; if(ae&&box.contains(ae)&&ae.tagName==='INPUT') return;
+    var ub=(db.bookings||[]).filter(function(b){return b.unitId===S.uid}), ue=(db.expenses||[]).filter(function(e){return e.unitId===S.uid});
+    var SRC=uniq(((typeof R_SRC!=='undefined')?R_SRC:[]).concat(ub.map(function(b){return b.src}))); if(ub.some(function(b){return !b.src})) SRC.push('غير محدد');
+    var PAY=uniq(((typeof R_PAY!=='undefined')?R_PAY:[]).concat(ub.map(function(b){return b.pay})));
+    var CAT=uniq(ue.map(function(e){return e.cat})), XP=uniq(ue.map(function(e){return e.pay}));
+    if(S.src&&SRC.indexOf(S.src)<0) S.src=''; if(S.pay&&PAY.indexOf(S.pay)<0) S.pay='';
+    if(S.cat&&CAT.indexOf(S.cat)<0) S.cat=''; if(S.xpay&&XP.indexOf(S.xpay)<0) S.xpay='';
+    var sel=function(k,inner){return '<select class="form-control" data-f="'+k+'">'+inner+'</select>'};
+    var basis=Object.keys(BASIS).map(function(k){return '<option value="'+k+'"'+(S.basis===k?' selected':'')+'>'+BASIS[k]+'</option>'}).join('');
+    var h=fGp('بحث (نزيل / كود / جوال / هوية / ملاحظات)','<input type="text" class="form-control" data-f="q" placeholder="اكتب للبحث…" value="'+esc(S.q)+'">')+
+      fGp('مصدر الحجز (الموقع)',sel('src',fOpt(SRC,S.src,'كل المصادر')))+
+      fGp('حالة الحجز',sel('st',fOpt(['قادم','مقيم حالياً','منتهي'],S.st,'كل الحالات')))+
+      fGp('طريقة الدفع',sel('pay',fOpt(PAY,S.pay,'كل الطرق')))+
+      fGp('السداد',sel('settle','<option value="">الكل</option><option value="paid"'+(S.settle==='paid'?' selected':'')+'>مسدد بالكامل</option><option value="due"'+(S.settle==='due'?' selected':'')+'>عليه متبقي</option>'))+
+      fGp('الفترة حسب',sel('basis',basis))+
+      fGp('تصنيف المصروفات',sel('cat',fOpt(CAT,S.cat,'كل التصنيفات')))+
+      fGp('دفع المصروفات',sel('xpay',fOpt(XP,S.xpay,'كل الطرق')))+
+      '<div class="form-group"><button class="btn btn-secondary" type="button" data-fclr="1"><i class="fa-solid fa-filter-circle-xmark"></i><span>مسح كل الفلاتر</span></button></div>';
+    if(box.__h!==h){box.innerHTML=h;box.__h=h}
+  }
+  function refresh(){chips();fltUI();render()}
   function enterAnim(){var p=$('view-r-unitrep');if(!p)return;p.classList.remove('ag-enter');void p.offsetWidth;p.classList.add('ag-enter');clearTimeout(p.__t);p.__t=setTimeout(function(){p.classList.remove('ag-enter')},1600)}
 
   /* ---------- مكتبات الـ PDF (تُحمّل عند الحاجة) ---------- */
@@ -7086,8 +7147,9 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
     var c=co();
     return '<div class="ur-head"><div class="ur-brand">'+(lg?'<img src="'+lg+'">':'')+'<div><h2>'+esc(c.nameAr)+'</h2><p>تقرير الإيرادات والمصروفات</p></div></div>'+
       '<div class="ur-meta">الفترة: <b>'+period()+'</b><br>تاريخ الإصدار: '+todayStr()+(c.vat?'<br>الرقم الضريبي: '+esc(c.vat):'')+(c.phone?'<br>هاتف: '+esc(c.phone):'')+'</div></div>'+
-      '<div class="ur-unit"><b>'+esc(d.u.name)+'</b><span>'+esc(d.u.addr||'')+(d.u.addr?' · ':'')+'سعر الليلة '+fm(d.u.rate)+' ر.س</span></div>';
+      '<div class="ur-unit"><b>'+esc(d.u.name)+'</b><span>'+esc(d.u.addr||'')+(d.u.addr?' · ':'')+'سعر الليلة '+fm(d.u.rate)+' ر.س</span></div>'+flLine(d);
   }
+  function flLine(d){return d.fl.length?'<div class="ur-fl"><b>الفلاتر المطبقة:</b> '+d.fl.map(esc).join(' · ')+' — المعروض '+d.bk.length+' حجز من '+d.nAll+'</div>':''}
   function headMini(d){return '<div class="ur-mini"><b>'+esc(co().nameAr)+'</b><span>'+esc(d.u.name)+' — '+period()+'</span></div>'}
   function kpisPdf(d){
     return '<div class="ur-kpis"><div class="ur-k a"><span>إجمالي الإيرادات</span><b>'+fm(d.rev)+' ر.س</b><small>قبل الضريبة · '+d.bk.length+' حجز · '+d.nights+' ليلة</small></div>'+
@@ -7097,7 +7159,7 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
   }
   function el(h){var x=document.createElement('div');x.innerHTML=h.trim();return x.firstElementChild}
   function paginate(stage,d,lg){
-    var T=tables(d), items=[{h:kpisPdf(d)},{t:T.bk},{t:T.ex}].concat(d.sj.length?[{t:T.set}]:[],[{t:T.cat},{h:finalBox(d,'margin-top:6px')}]);
+    var T=tables(d), items=[{h:kpisPdf(d)},{t:T.bk}].concat(d.bk.length?[{t:T.src}]:[],[{t:T.ex}],d.sj.length?[{t:T.set}]:[],[{t:T.cat},{h:finalBox(d,'margin-top:6px')}]);
     var pages=[],inner;
     function np(first){
       var pg=document.createElement('div');pg.className='ur-page';inner=document.createElement('div');inner.className='ur-inner';
@@ -7134,7 +7196,7 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
   }
   function fallbackPrint(d){
     var T=tables(d);
-    var h='<div dir="rtl" class="ur-doc">'+headFull(d,'')+kpisPdf(d)+fullTable(T.bk,'ur-t')+fullTable(T.ex,'ur-t')+(d.sj.length?fullTable(T.set,'ur-t'):'')+fullTable(T.cat,'ur-t')+finalBox(d)+'</div>';
+    var h='<div dir="rtl" class="ur-doc">'+headFull(d,'')+kpisPdf(d)+fullTable(T.bk,'ur-t')+(d.bk.length?fullTable(T.src,'ur-t'):'')+fullTable(T.ex,'ur-t')+(d.sj.length?fullTable(T.set,'ur-t'):'')+fullTable(T.cat,'ur-t')+finalBox(d)+'</div>';
     rPrint(h,'تقرير '+d.u.name);
   }
 
@@ -7174,12 +7236,19 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
     if(!$('ur-preview')) return;
     $('ur-chips').addEventListener('click',function(e){
       var b=e.target.closest('.ur-chip'); if(!b) return;
-      S.uid=b.getAttribute('data-u'); chips(); render(); enterAnim();
+      S.uid=b.getAttribute('data-u'); chips(); fltUI(); render(); enterAnim();
     });
     $('ur-from').addEventListener('change',function(){S.from=this.value;render();enterAnim()});
     $('ur-to').addEventListener('change',function(){S.to=this.value;render();enterAnim()});
     $('ur-clr').addEventListener('click',function(){S.from=S.to='';$('ur-from').value=$('ur-to').value='';render();enterAnim()});
     $('ur-dl').addEventListener('click',download);
+    var onF=function(e){var t=e.target,k=t.getAttribute&&t.getAttribute('data-f'); if(!k) return; if(e.type==='input'&&t.tagName==='SELECT') return; S[k]=t.value; render()};
+    $('ur-flt').addEventListener('input',onF); $('ur-flt').addEventListener('change',onF);
+    $('ur-flt').addEventListener('click',function(e){
+      if(!e.target.closest('[data-fclr]')) return;
+      S.q=S.src=S.st=S.pay=S.settle=S.cat=S.xpay=''; S.basis='checkIn'; S.from=S.to=''; $('ur-from').value=$('ur-to').value='';
+      $('ur-flt').__h=null; fltUI(); render(); enterAnim();
+    });
 
     var oSV=window.switchView;
     if(typeof oSV==='function') window.switchView=function(v){
@@ -8482,7 +8551,7 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
   var money=function(n){return fm(n)+' ر.س'};
   var isCash=function(p){return /نقد|كاش/.test(p||'')};
   var today=function(){return typeof todayStr==='function'?todayStr():new Date().toISOString().slice(0,10)};
-  var S={tab:'tb',to:'',src:'all'};
+  var S={tab:'tb',to:'',src:'all',pu:'',pk:'',pfrom:'',pthru:''};
   var ACC=[['1000','الصندوق (الكاش)','asset'],['1010','الحساب البنكي','asset'],['1100','ذمم النزلاء المدينة','asset'],['1200','مصروفات مدفوعة مقدمًا','asset'],['1300','أصول ثابتة (أجهزة وأثاث)','asset'],['1390','مجمع إهلاك الأصول الثابتة','contra'],['1400','ضريبة مدخلات (قابلة للخصم)','asset'],
     ['2100','مصروفات مستحقة','liab'],['2200','ضريبة القيمة المضافة المستحقة (مخرجات)','liab'],['2300','جاري الشريك (مستحق للمالك)','liab'],['3000','رأس المال والأرصدة الافتتاحية','equity'],['3100','مسحوبات الشريك','drawing'],
     ['4000','إيرادات الإيجار','rev'],['4100','إيرادات أخرى','rev'],['6000','المصروفات التشغيلية','exp'],['6100','رسوم وعمولات بنكية','exp'],['6200','إهلاك الأصول الثابتة','exp'],['6900','مصروفات أخرى / تسويات','exp']];
@@ -8553,16 +8622,35 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
       '<div class="table-responsive"><table class="custom-table"><thead><tr><th>التاريخ</th><th>رقم القيد</th><th>البيان</th><th>الشقة</th><th>القيد</th><th>المبلغ</th><th>إجراءات</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>'}
 
   /* ---------- رأس المال والمسحوبات ---------- */
-  function profit(){var r=0,x=0;(db.bookings||[]).forEach(function(b){r+=b.net!=null?+b.net:(+b.total||0)});(db.expenses||[]).forEach(function(e){x+=(+e.amount||0)-(+e.vat||0)});var m=manualEffect();return r-x+m.p}
+  function profit(u,f,t){var inR=function(d){d=d||'';return (!f||d>=f)&&(!t||d<=t)},r=0,x=0;
+    (db.bookings||[]).forEach(function(b){if(u&&b.unitId!==u)return;if((f||t)&&!inR(b.bookDate||b.checkIn))return;r+=b.net!=null?+b.net:(+b.total||0)});
+    (db.expenses||[]).forEach(function(e){if(u&&e.unitId!==u)return;if((f||t)&&!inR(e.date))return;x+=(+e.amount||0)-(+e.vat||0)});
+    var m=manualEffect((f||t)?inR:null,u||null);return r-x+m.p}
   function drawn(skip){return list().reduce(function(a,t){return a+(t.type==='draw'&&t.id!==skip?(+t.amount||0):0)},0)}
-  function ptHTML(){var T=list().slice().sort(function(a,b){return (b.date||'').localeCompare(a.date||'')||String(b.id).localeCompare(String(a.id))}),cap=0,drw=0;
-    T.forEach(function(t){if(t.type==='capital')cap+=+t.amount||0;else drw+=+t.amount||0});var np=profit();
+  function ptHTML(){
+    var inR=function(t){var d=t.date||'';return (!S.pfrom||d>=S.pfrom)&&(!S.pthru||d<=S.pthru)};
+    var base=list().filter(function(t){return (!S.pu||t.unitId===S.pu)&&inR(t)});
+    var cap=0,drw=0,nc=0,nd=0;
+    base.forEach(function(t){var a=+t.amount||0;if(t.type==='capital'){cap+=a;nc++}else{drw+=a;nd++}});
+    var T=base.filter(function(t){return !S.pk||t.type===S.pk}).sort(function(a,b){return (b.date||'').localeCompare(a.date||'')||String(b.id).localeCompare(String(a.id))});
+    var sc=0,sd=0;T.forEach(function(t){if(t.type==='capital')sc+=+t.amount||0;else sd+=+t.amount||0});
+    var np=profit(S.pu,S.pfrom,S.pthru),scope=S.pu?uName(S.pu):'كل الشقق',act=!!(S.pu||S.pk||S.pfrom||S.pthru);
     var kp=function(ti,ic,co,v,de){return '<div class="metric-card"><div class="metric-top"><span class="metric-title">'+ti+'</span><div class="metric-icon icon-'+co+'"><i class="fa-solid fa-'+ic+'"></i></div></div><div class="metric-value">'+v+'</div><div class="metric-desc">'+de+'</div></div>'};
+    var uo='<option value="">كل الشقق</option>'+units().map(function(u){return '<option value="'+esc(u.id)+'"'+(S.pu===u.id?' selected':'')+'>'+esc(u.name)+'</option>'}).join('');
+    var gp=function(l,c){return '<div class="form-group" style="margin:0"><label class="form-label">'+l+'</label>'+c+'</div>'};
+    var filt='<div class="card" style="padding:16px;margin-bottom:14px"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end">'+
+      gp('الشقة','<select class="form-control" data-pfl="pu">'+uo+'</select>')+
+      gp('نوع العملية','<select class="form-control" data-pfl="pk"><option value="">الكل</option><option value="capital"'+(S.pk==='capital'?' selected':'')+'>إضافة رأس مال</option><option value="draw"'+(S.pk==='draw'?' selected':'')+'>مسحوبات (سحب من الأرباح)</option></select>')+
+      gp('من تاريخ','<input type="date" class="form-control" data-pfl="pfrom" value="'+esc(S.pfrom)+'">')+
+      gp('إلى تاريخ','<input type="date" class="form-control" data-pfl="pthru" value="'+esc(S.pthru)+'">')+
+      '<div><button class="btn btn-secondary" type="button" data-preset="1"'+(act?'':' disabled')+'><i class="fa-solid fa-rotate-left"></i><span>مسح الفلاتر</span></button></div></div>'+
+      (act?'<div style="margin-top:12px;font-size:12.5px;color:var(--text-muted)">المعروض: <b>'+esc(scope)+'</b>'+(S.pk?' — '+(S.pk==='capital'?'إضافات رأس المال فقط':'المسحوبات فقط'):'')+(S.pfrom||S.pthru?' — الفترة: '+esc(S.pfrom||'البداية')+' إلى '+esc(S.pthru||'اليوم'):'')+' — '+T.length+' عملية</div>':'')+'</div>';
     var rows=T.map(function(t){var c=t.type==='capital',a=NAME[cashA(t.pay)]+' — '+uName(t.unitId);
-      return '<tr><td>'+esc(t.date)+'</td><td><b>'+esc(t.id)+'</b></td><td><span class="badge '+(c?'badge-success':'badge-warning')+'">'+(c?'إضافة رأس مال':'سحب من الأرباح')+'</span></td><td>'+esc(uName(t.unitId))+'</td><td>'+esc(t.pay)+'</td><td>'+esc(t.note||'')+'</td><td style="font-size:12.5px;line-height:1.9;color:#475569">مدين: '+esc(c?a:'مسحوبات الشريك')+'<br>دائن: '+esc(c?'رأس المال':a)+'</td><td style="color:'+(c?'var(--accent-green)':'var(--accent-red)')+'"><b>'+(c?'+':'−')+money(t.amount)+'</b></td><td><button class="btn-icon-edit" type="button" data-pedit="'+esc(t.id)+'"><i class="fa-solid fa-pen-to-square"></i> <span>تعديل</span></button> <button class="btn-icon-delete" type="button" data-pdel="'+esc(t.id)+'"><i class="fa-solid fa-trash-can"></i> <span>حذف</span></button></td></tr>'}).join('')||'<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:20px">لا توجد عمليات بعد</td></tr>';
-    return '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px"><button class="btn btn-primary" type="button" data-pnew="capital"><i class="fa-solid fa-circle-plus"></i><span>إضافة رأس مال</span></button><button class="btn btn-secondary" type="button" data-pnew="draw"><i class="fa-solid fa-hand-holding-dollar"></i><span>سحب من الأرباح</span></button></div>'+
-      '<div class="metrics-grid">'+kp('رأس المال المضاف','circle-plus','blue',money(cap),'إيداعات الشريك')+kp('مسحوبات الشريك','hand-holding-dollar','red',money(drw),'سحب من الأرباح')+kp('صافي الربح (الكل)','sack-dollar','green',money(np),'الإيرادات − المصروفات')+kp('الأرباح المتاحة للسحب','scale-balanced',np-drw<0?'red':'purple',money(np-drw),'صافي الربح − المسحوبات')+'</div>'+
-      '<div class="card" style="margin-top:18px"><div class="table-responsive"><table class="custom-table"><thead><tr><th>التاريخ</th><th>رقم القيد</th><th>النوع</th><th>الشقة</th><th>الدفع</th><th>البيان</th><th>القيد المحاسبي</th><th>المبلغ</th><th>إجراءات</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>'+
+      return '<tr><td>'+esc(t.date)+'</td><td><b>'+esc(t.id)+'</b></td><td><span class="badge '+(c?'badge-success':'badge-warning')+'">'+(c?'إضافة رأس مال':'سحب من الأرباح')+'</span></td><td>'+esc(uName(t.unitId))+'</td><td>'+esc(t.pay)+'</td><td>'+esc(t.note||'')+'</td><td style="font-size:12.5px;line-height:1.9;color:#475569">مدين: '+esc(c?a:'مسحوبات الشريك')+'<br>دائن: '+esc(c?'رأس المال':a)+'</td><td style="color:'+(c?'var(--accent-green)':'var(--accent-red)')+'"><b>'+(c?'+':'−')+money(t.amount)+'</b></td><td><button class="btn-icon-edit" type="button" data-pedit="'+esc(t.id)+'"><i class="fa-solid fa-pen-to-square"></i> <span>تعديل</span></button> <button class="btn-icon-delete" type="button" data-pdel="'+esc(t.id)+'"><i class="fa-solid fa-trash-can"></i> <span>حذف</span></button></td></tr>'}).join('')||'<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:20px">'+(act?'لا توجد عمليات مطابقة للفلاتر':'لا توجد عمليات بعد')+'</td></tr>';
+    var foot=T.length?'<tr style="background:#f0f4f8;font-weight:800"><td colspan="7">الإجمالي ('+T.length+' عملية) — إضافات رأس مال: '+money(sc)+' | مسحوبات: '+money(sd)+'</td><td colspan="2" style="direction:ltr;text-align:right">الصافي: '+(sc-sd<0?'−':'')+money(Math.abs(sc-sd))+'</td></tr>':'';
+    return filt+'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px"><button class="btn btn-primary" type="button" data-pnew="capital"><i class="fa-solid fa-circle-plus"></i><span>إضافة رأس مال</span></button><button class="btn btn-secondary" type="button" data-pnew="draw"><i class="fa-solid fa-hand-holding-dollar"></i><span>سحب من الأرباح</span></button></div>'+
+      '<div class="metrics-grid">'+kp('رأس المال المضاف','circle-plus','blue',money(cap),nc+' إيداع — '+esc(scope))+kp('مسحوبات الشريك','hand-holding-dollar','red',money(drw),nd+' عملية سحب — '+esc(scope))+kp('صافي الربح ('+esc(scope)+')','sack-dollar','green',money(np),'الإيرادات − المصروفات'+(S.pfrom||S.pthru?' (للفترة المختارة)':''))+kp('الأرباح المتاحة للسحب','scale-balanced',np-drw<0?'red':'purple',money(np-drw),'صافي الربح − المسحوبات')+'</div>'+
+      '<div class="card" style="margin-top:18px"><div class="table-responsive"><table class="custom-table"><thead><tr><th>التاريخ</th><th>رقم القيد</th><th>النوع</th><th>الشقة</th><th>الدفع</th><th>البيان</th><th>القيد المحاسبي</th><th>المبلغ</th><th>إجراءات</th></tr></thead><tbody>'+rows+foot+'</tbody></table></div></div>'+
       '<div style="background:#f0f7ff;border-radius:12px;padding:12px 16px;font-size:12.5px;line-height:1.9;margin-top:14px">• <b>إضافة رأس مال</b>: تزوّد رصيد حساب الشقة وتزوّد رأس المال، ولا تدخل في الأرباح.<br>• <b>سحب من الأرباح</b>: تنقص رصيد حساب الشقة وحقوق الملكية، وهي ليست مصروفًا ولا تقلل صافي الربح.</div>'}
 
   function helpHTML(){return '<div class="card" style="padding:20px;line-height:2;font-size:13.5px"><h3 style="margin:0 0 8px">دليل الاستخدام</h3><p>• <b>ميزان المراجعة</b>: أرصدة كل الحسابات، ولازم يطلع «متوازن».</p><p>• <b>دفتر القيود</b>: كل قيد تلقائي (حجز، تحصيل، مصروف، شريك) وقيود التسوية.</p><p>• <b>قيود التسوية</b>: رسوم البنك، المصروفات المستحقة والمقدمة، الإهلاك، والتحويل بين الكاش والبنك.</p><p>• <b>رأس المال والمسحوبات</b>: إيداع الشريك وسحبه من الأرباح (ليس مصروفًا).</p><p>• أي قيد بيمس البنك أو الكاش لازم تختار له الشقة، وبيظهر في «الحسابات البنكية للشقق» وبيتطابق مع كشف البنك.</p></div>'}
@@ -8607,14 +8695,15 @@ body.gg-reveal .custom-table tbody tr:nth-child(8){animation-delay:0.32s}
     if(kind==='p')db.partnerTx=list().filter(function(t){return t.id!==id});else db.journal=(db.journal||[]).filter(function(m){return m.id!==id});saveDatabaseToStorage()}
 
   function init(){var v=$('view-r-accounts');if(!v)return;
-    v.addEventListener('click',function(e){var b=e.target.closest('[data-tab],[data-pnew],[data-pedit],[data-pdel],[data-jnew],[data-jdel]');if(!b)return;
+    v.addEventListener('click',function(e){var b=e.target.closest('[data-tab],[data-pnew],[data-pedit],[data-pdel],[data-jnew],[data-jdel],[data-preset]');if(!b)return;
       if(b.hasAttribute('data-tab')){S.tab=b.getAttribute('data-tab');return render()}
+      if(b.hasAttribute('data-preset')){S.pu=S.pk=S.pfrom=S.pthru='';return render()}
       if(b.hasAttribute('data-pnew'))return openTx(b.getAttribute('data-pnew'));
       if(b.hasAttribute('data-pedit'))return openTx(null,b.getAttribute('data-pedit'));
       if(b.hasAttribute('data-pdel'))return delItem('p',b.getAttribute('data-pdel'));
       if(b.hasAttribute('data-jnew'))return openAdj();
       if(b.hasAttribute('data-jdel'))return delItem('j',b.getAttribute('data-jdel'))});
-    v.addEventListener('change',function(e){var t=e.target;if(t.hasAttribute('data-to')){S.to=t.value;render()}else if(t.hasAttribute('data-src')){S.src=t.value;render()}});
+    v.addEventListener('change',function(e){var t=e.target;if(t.hasAttribute('data-pfl')){S[t.getAttribute('data-pfl')]=t.value;render()}else if(t.hasAttribute('data-to')){S.to=t.value;render()}else if(t.hasAttribute('data-src')){S.src=t.value;render()}});
     var oRR=window.renderRental;
     if(typeof oRR==='function')window.renderRental=function(){var r=oRR.apply(this,arguments);try{if(v.classList.contains('active'))render()}catch(e){console.warn(e)}return r};
   }
